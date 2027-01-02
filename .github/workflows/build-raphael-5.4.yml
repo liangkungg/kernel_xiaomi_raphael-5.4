@@ -19,11 +19,11 @@ jobs:
         with:
           fetch-depth: 1
 
-      # ========== 新增：打补丁 ==========
       - name: Apply patches
         run: |
           set -e
-          # 只匹配根目录下的 format-patch 补丁
+          git config user.name "CI Builder"
+          git config user.email "ci@local.build"
           if ls *.patch 1>/dev/null 2>&1; then
             echo "Found patch files, applying..."
             git am *.patch
