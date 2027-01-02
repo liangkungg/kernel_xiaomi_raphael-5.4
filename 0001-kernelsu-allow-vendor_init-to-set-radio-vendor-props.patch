@@ -1,0 +1,86 @@
+From dc98d74ea4139d7233eb1978ba1db555dcffa4b3 Mon Sep 17 00:00:00 2001
+From: KernelSU Patch <kernelsu@localhost>
+Date: Sat, 2 Jan 2027 18:38:02 +0800
+Subject: [PATCH] kernelsu: allow vendor_init to set radio/vendor props early
+
+---
+ drivers/staging/kernelsu/runtime/ksud.c  | 28 +++++++++++++++++++++++-
+ drivers/staging/kernelsu/selinux/rules.c |  9 ++++++++
+ 2 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/staging/kernelsu/runtime/ksud.c b/drivers/staging/kernelsu/runtime/ksud.c
+index 87784c3c95e6..ba1b431e445b 100644
+--- a/drivers/staging/kernelsu/runtime/ksud.c
++++ b/drivers/staging/kernelsu/runtime/ksud.c
+@@ -365,6 +365,22 @@ static bool is_init_rc(struct file *fp)
+ 	return true;
+ }
+ 
++static bool is_vendor_build_prop(struct file *fp)
++{
++	if (strcmp(current->comm, "init"))
++		return false;
++
++	if (!d_is_reg(fp->f_path.dentry))
++		return false;
++
++	char path[256] = {0};
++	char *dpath = d_path(&fp->f_path, path, sizeof(path));
++	if (IS_ERR(dpath))
++		return false;
++
++	return !strcmp(dpath, "/vendor/build.prop");
++}
++
+ static noinline void ksu_install_rc_hook(struct file *file)
+ {
+ 	if (!is_init(current_cred()))
+@@ -375,6 +391,15 @@ static noinline void ksu_install_rc_hook(struct file *file)
+ 	// and we really cannot kern_path on it
+ 	set_module_rc_len_vfs();
+ 
++	// init loads /vendor/build.prop before reading init.rc; apply KSU
++	// sepolicy rules now so vendor_init -> radio_prop set is not denied.
++	static bool early_rules_applied = false;
++	if (!early_rules_applied && is_vendor_build_prop(file)) {
++		early_rules_applied = true;
++		pr_info("ksu: vendor build.prop read, apply early selinux rules\n");
++		apply_kernelsu_rules();
++	}
++
+ 	if (!is_init_rc(file)) {
+ 		return;
+ 	}
+@@ -391,7 +416,8 @@ static noinline void ksu_install_rc_hook(struct file *file)
+ 	// since we already have domains, selinux is initialized, we can apply rules and shit
+ 	// https://github.com/LineageOS/android_system_core_old/blob/ecbcdafc3/init/init.cpp#L669
+ 	pr_info("%s: init.rc second stage, fp: 0x%lx \n", __func__, (uintptr_t)file);
+-	apply_kernelsu_rules();
++	if (!early_rules_applied)
++		apply_kernelsu_rules();
+ 	cache_sid();
+ 	setup_ksu_cred();
+ 	ksu_grab_init_session_keyring();
+diff --git a/drivers/staging/kernelsu/selinux/rules.c b/drivers/staging/kernelsu/selinux/rules.c
+index 12a7a1709b89..25911990b1dc 100644
+--- a/drivers/staging/kernelsu/selinux/rules.c
++++ b/drivers/staging/kernelsu/selinux/rules.c
+@@ -85,6 +85,15 @@ static int apply_kernelsu_rules_fn(void *ptr)
+ 	ksu_allow(db, "init", "adb_data_file", "file", ALL);
+ 	ksu_allow(db, "init", "adb_data_file", "dir", ALL); // #1289
+ 
++	// raphael / SM8150: vendor_init sets radio & vendor props from
++	// /vendor/build.prop (ril.subscription.types etc.) in enforcing mode.
++	ksu_allow(db, "vendor_init", "radio_prop", "property_service", "set");
++	ksu_allow(db, "vendor_init", "bluetooth_prop", "property_service", "set");
++	ksu_allow(db, "vendor_init", "audio_prop", "property_service", "set");
++	ksu_allow(db, "vendor_init", "persist_debug_prop", "property_service", "set");
++	ksu_allow(db, "vendor_init", "vendor_cnd_prop", "property_service", "set");
++	ksu_allow(db, "vendor_init", "vendor_mm_parser_prop", "property_service", "set");
++
+ 	// copied from Magisk rules
+ 	// suRights
+ 	ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "dir", "search");
+-- 
+2.98.0
+
