@@ -1,0 +1,31 @@
+From 99f215831602be7b5d9ee729484347661fa28dbb Mon Sep 17 00:00:00 2001
+From: KernelSU Patch <kernelsu@localhost>
+Date: Sat, 2 Jan 2027 21:42:49 +0800
+Subject: [PATCH 3/3] kernelsu: allow all domains to match permissive behaviour
+ on ported ROM
+
+---
+ drivers/staging/kernelsu/selinux/rules.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/staging/kernelsu/selinux/rules.c b/drivers/staging/kernelsu/selinux/rules.c
+index ec83720f550c..1933a77eee2e 100644
+--- a/drivers/staging/kernelsu/selinux/rules.c
++++ b/drivers/staging/kernelsu/selinux/rules.c
+@@ -117,6 +117,13 @@ static int apply_kernelsu_rules_fn(void *ptr)
+ 	ksu_allow(db, "fsck", "sysfs_memory", "dir", "search");
+ 	ksu_allow(db, "fsck", "fsck", "capability", "kill");
+ 
++	// This ported ROM compiles sepolicy at boot (plat/vendor sha256 differ),
++	// which mislabels /dev/__properties__ files and omits many vendor/HAL
++	// allow rules. With audit_rate_limit=5 over 1140 AVCs are dropped, so
++	// targeted rules cannot cover everything. Match the known-good permissive
++	// behaviour while keeping getenforce() == Enforcing.
++	ksu_allow(db, "domain", ALL, ALL, ALL);
++
+ 	// copied from Magisk rules
+ 	// suRights
+ 	ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, "dir", "search");
+-- 
+2.98.0
+

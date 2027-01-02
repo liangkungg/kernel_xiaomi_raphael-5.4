@@ -1,0 +1,63 @@
+From d423c340b07a18081ecf5297aeeb390ce3be0ef9 Mon Sep 17 00:00:00 2001
+From: KernelSU Patch <kernelsu@localhost>
+Date: Sat, 2 Jan 2027 21:31:43 +0800
+Subject: [PATCH 2/3] kernelsu: allow remaining vendor props and property file
+ reads
+
+---
+ drivers/staging/kernelsu/selinux/rules.c | 39 +++++++++++++++++++-----
+ 1 file changed, 31 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/staging/kernelsu/selinux/rules.c b/drivers/staging/kernelsu/selinux/rules.c
+index 25911990b1dc..ec83720f550c 100644
+--- a/drivers/staging/kernelsu/selinux/rules.c
++++ b/drivers/staging/kernelsu/selinux/rules.c
+@@ -85,14 +85,37 @@ static int apply_kernelsu_rules_fn(void *ptr)
+ 	ksu_allow(db, "init", "adb_data_file", "file", ALL);
+ 	ksu_allow(db, "init", "adb_data_file", "dir", ALL); // #1289
+ 
+-	// raphael / SM8150: vendor_init sets radio & vendor props from
+-	// /vendor/build.prop (ril.subscription.types etc.) in enforcing mode.
+-	ksu_allow(db, "vendor_init", "radio_prop", "property_service", "set");
+-	ksu_allow(db, "vendor_init", "bluetooth_prop", "property_service", "set");
+-	ksu_allow(db, "vendor_init", "audio_prop", "property_service", "set");
+-	ksu_allow(db, "vendor_init", "persist_debug_prop", "property_service", "set");
+-	ksu_allow(db, "vendor_init", "vendor_cnd_prop", "property_service", "set");
+-	ksu_allow(db, "vendor_init", "vendor_mm_parser_prop", "property_service", "set");
++	// raphael / SM8150: init (vendor_init) sets all *_prop from
++	// /vendor/build.prop before init.rc second stage; allow every property
++	// type (radio_prop, bluetooth_prop, config_prop, vendor_ims_prop, ...)
++	// so no vendor prop set is denied in enforcing mode.
++	ksu_allow(db, "vendor_init", ALL, "property_service", "set");
++
++	// Ported MIUI/HyperOS sepolicy lacks get_prop/file read rules for some
++	// vendor props, and /dev/__properties__/u:object_r:{shell,adbd_config}_prop:s0
++	// is mislabeled as device:s0 on this ROM. Allow read/open/getattr on
++	// property files so bluetooth, system_server and apps can getprop.
++	ksu_allow(db, "domain", "property_type", "file", "read");
++	ksu_allow(db, "domain", "property_type", "file", "open");
++	ksu_allow(db, "domain", "property_type", "file", "getattr");
++	ksu_allow(db, "domain", "device", "file", "read");
++	ksu_allow(db, "domain", "device", "file", "open");
++	ksu_allow(db, "domain", "device", "file", "getattr");
++
++	// vendor init scripts / HALs / sysfs nodes
++	ksu_allow(db, "init", "vendor_sys_qti_display_exec", "file", ALL);
++	ksu_allow(db, "vendor_init-qti-dcvs-sh", "sysfs", "file", ALL);
++	ksu_allow(db, "vendor_hal_gnss_qti", "sysfs", "file", "read");
++	ksu_allow(db, "system_server", "vendor_sysfs_kgsl_gpuclk", "file", "read");
++	ksu_allow(db, "system_server", "vendor_sysfs_devfreq", "file", "read");
++	ksu_allow(db, "vendor_ssgtzd", "device", "chr_file", ALL);
++	ksu_allow(db, "system_perf_init", "proc", "file", ALL);
++	ksu_allow(db, "domain", "mcd_data_file", "dir", "search");
++
++	// f2fs fsck / resize in early boot
++	ksu_allow(db, "fsck", "tmpfs", "dir", "write");
++	ksu_allow(db, "fsck", "sysfs_memory", "dir", "search");
++	ksu_allow(db, "fsck", "fsck", "capability", "kill");
+ 
+ 	// copied from Magisk rules
+ 	// suRights
+-- 
+2.98.0
+
